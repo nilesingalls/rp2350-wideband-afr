@@ -8,4 +8,4 @@ sed -i -E 's/^#define LV_FONT_MONTSERRAT_48 +0/#define LV_FONT_MONTSERRAT_48 1/'
 cmake -S "$vendor" -B "$vendor/build-afr-classic" -G Ninja
 cmake --build "$vendor/build-afr-classic" --target lvgl_example -j4
 mkdir -p "$repo/dist"
-cp "$vendor/build-afr-classic/examples/lvgl/lvgl_example/lvgl_example.uf2" "$repo/dist/rp2350-wideband-afr-v0.2.1-del-sol-classic.uf2"
+cp "$vendor/build-afr-classic/examples/lvgl/lvgl_example/lvgl_example.uf2" "$repo/dist/rp2350-wideband-afr-v0.2.2-del-sol-classic.uf2"

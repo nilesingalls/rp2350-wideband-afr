@@ -1,0 +1,40 @@
+name: Build AFR demo UF2
+on:
+  push:
+    branches: [feature/gauge-v0.2]
+  workflow_dispatch:
+    inputs:
+      vendor_url:
+        description: HTTPS download URL for the original Waveshare ZIP
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    if: ${{ inputs.vendor_url != '' || vars.WAVESHARE_DEMO_URL != '' }}
+    runs-on: ubuntu-24.04
+    env:
+      VENDOR_URL: ${{ inputs.vendor_url || vars.WAVESHARE_DEMO_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib libusb-1.0-0-dev unzip
+      - name: Fetch Pico SDK
+        run: |
+          git clone --depth 1 --branch 2.2.0 --recurse-submodules https://github.com/raspberrypi/pico-sdk.git "$RUNNER_TEMP/pico-sdk"
+          echo "PICO_SDK_PATH=$RUNNER_TEMP/pico-sdk" >> "$GITHUB_ENV"
+      - name: Fetch verified Waveshare package
+        run: |
+          curl --fail --location --proto '=https' --proto-redir '=https' "$VENDOR_URL" -o "$RUNNER_TEMP/vendor.zip"
+          echo "ff366830caabe263ded679914c78db971786670bcdaa9ef8008e394f1fd05fc1  $RUNNER_TEMP/vendor.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/vendor.zip" -d "$RUNNER_TEMP/vendor"
+      - name: Compile
+        run: bash scripts/build-demo.sh "$RUNNER_TEMP/vendor/RP2350-Touch-LCD-2.1"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rp2350-wideband-afr-v0.2.0-demo
+          path: dist/*.uf2
+          if-no-files-found: error

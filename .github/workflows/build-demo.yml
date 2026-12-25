@@ -12,10 +12,10 @@ permissions:
   contents: read
 jobs:
   build:
-    if: ${{ inputs.vendor_url != '' || vars.WAVESHARE_DEMO_URL != '' }}
+
     runs-on: ubuntu-24.04
     env:
-      VENDOR_URL: ${{ inputs.vendor_url || vars.WAVESHARE_DEMO_URL }}
+      VENDOR_URL: ${{ inputs.vendor_url || vars.WAVESHARE_DEMO_URL || 'https://files.waveshare.com/wiki/RP2350-Touch-LCD-2.1/RP2350-Touch-LCD-2.1.zip' }}
     steps:
       - uses: actions/checkout@v4
       - name: Install build dependencies

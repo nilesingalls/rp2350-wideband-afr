@@ -9,7 +9,7 @@
 #include "hardware/structs/clocks.h"
 
 extern bsp_display_interface_t *display_if;
-static lv_obj_t *needle, *readout, *status, *menu, *bands[3];
+static lv_obj_t *needle, *readout, *status, *menu, *tick_obj[51], *number_obj[11];
 static lv_point_t needle_poly[4];
 static void draw_needle(lv_event_t *e){
     lv_draw_ctx_t *ctx=lv_event_get_draw_ctx(e);
@@ -23,9 +23,9 @@ static void shape(float v){
     const float x[]={-25,182,182,-25},y[]={-6,-1.5f,1.5f,6};
     for(int i=0;i<4;i++){needle_poly[i].x=240+lroundf(x[i]*c-y[i]*s);needle_poly[i].y=240+lroundf(x[i]*s+y[i]*c);}
 }
-static lv_point_t ticks[51][2], band_points[3][51];
+static lv_point_t ticks[51][2];
 static float shown=9, elapsed=0;
-static bool paused=false, colored=false, long_pressed=false;
+static bool paused=false, colored=true, long_pressed=false;
 static lv_point_t polar(float v,float r){
     float a=(135+(v-9)*27)*0.01745329252f;
     return (lv_point_t){240+lroundf(r*cosf(a)),240+lroundf(r*sinf(a))};
@@ -51,9 +51,30 @@ static float demo(float t){
 static void brightness(lv_event_t *e){
     display_if->set_brightness((uint8_t)lv_slider_get_value(lv_event_get_target(e)));
 }
+/* Illustrative palette, not engine safety thresholds. */
+static lv_color_t highlight(float mark){
+    static const float stops[]={9,11.5f,14,14.7f,16,19};
+    static const int rgb[][3]={{235,65,48},{245,174,48},{65,220,105},{65,220,105},{245,180,45},{245,55,48}};
+    static const int white[]={239,238,229};
+    int i=0;while(i<4 && shown>stops[i+1])i++;
+    float t=fmaxf(0,fminf(1,(shown-stops[i])/(stops[i+1]-stops[i])));
+    float w=colored?fmaxf(0,1-fabsf(mark-shown)/1.05f):0;
+    int c[3];for(int j=0;j<3;j++)c[j]=lroundf(white[j]+w*(rgb[i][j]+t*(rgb[i+1][j]-rgb[i][j])-white[j]));
+    return lv_color_make(c[0],c[1],c[2]);
+}
+static void refresh_colors(void){
+    for(int i=0;i<51;i++){
+        lv_color_t c=highlight(9+i*.2f);
+        if(lv_obj_get_style_line_color(tick_obj[i],0).full!=c.full)lv_obj_set_style_line_color(tick_obj[i],c,0);
+    }
+    for(int i=0;i<11;i++){
+        lv_color_t c=highlight(9+i);
+        if(lv_obj_get_style_text_color(number_obj[i],0).full!=c.full)lv_obj_set_style_text_color(number_obj[i],c,0);
+    }
+}
 static void colors(lv_event_t *e){
     colored=lv_obj_has_state(lv_event_get_target(e),LV_STATE_CHECKED);
-    for(int i=0;i<3;i++){if(colored)lv_obj_clear_flag(bands[i],LV_OBJ_FLAG_HIDDEN);else lv_obj_add_flag(bands[i],LV_OBJ_FLAG_HIDDEN);}
+    refresh_colors();
 }
 static void close_menu(lv_event_t *e){(void)e;lv_obj_add_flag(menu,LV_OBJ_FLAG_HIDDEN);}
 static void touch(lv_event_t *e){
@@ -68,6 +89,7 @@ static void update(lv_timer_t *t){
     (void)t;if(paused)return;elapsed+=.04f;
     float target=elapsed<1?9+10*elapsed:elapsed<2?19-4.3f*(elapsed-1):demo(elapsed-2);
     shown+=(target-shown)*.25f;
+    refresh_colors();
     lv_obj_invalidate(needle);shape(shown);lv_obj_invalidate(needle);
     int v=(int)(shown*10+.5f);char b[16];snprintf(b,sizeof b,"%d.%d",v/10,v%10);
     lv_label_set_text(readout,b);lv_obj_align(readout,LV_ALIGN_CENTER,0,80);
@@ -81,14 +103,12 @@ int main(void){
     add_repeating_timer_ms(10,tick,NULL,&timer);
     lv_obj_t *scr=lv_scr_act();lv_obj_set_style_bg_color(scr,lv_color_hex(0x080909),0);
     lv_obj_clear_flag(scr,LV_OBJ_FLAG_SCROLLABLE);
-    const float starts[]={9,14.2f,15.2f}, ends[]={14.2f,15.2f,19};
-    const uint32_t palette[]={0xe34a42,0x48bb78,0xe6ae42};
-    for(int j=0;j<3;j++){for(int i=0;i<=50;i++)band_points[j][i]=polar(starts[j]+(ends[j]-starts[j])*i/50,222);bands[j]=line(band_points[j],51,4,palette[j]);lv_obj_add_flag(bands[j],LV_OBJ_FLAG_HIDDEN);}
     for(int i=0;i<=50;i++){
         float v=9+i*.2f;ticks[i][0]=polar(v,211);ticks[i][1]=polar(v,i%5==0?191:203);
-        line(ticks[i],2,i%5==0?3:1,0xefeee5);
-        if(i%5==0){char b[8];snprintf(b,sizeof b,"%d",9+i/5);lv_point_t p=polar(v,169);label(scr,b,p.x,p.y,&lv_font_montserrat_20);}
+        tick_obj[i]=line(ticks[i],2,i%5==0?3:1,0xefeee5);
+        if(i%5==0){char b[8];snprintf(b,sizeof b,"%d",9+i/5);lv_point_t p=polar(v,169);number_obj[i/5]=label(scr,b,p.x,p.y,&lv_font_montserrat_20);}
     }
+    refresh_colors();
     label(scr,"AIR / FUEL",240,155,&lv_font_montserrat_20);
     label(scr,"WIDEBAND",240,181,&lv_font_montserrat_16);
     needle=lv_obj_create(scr);lv_obj_remove_style_all(needle);lv_obj_set_size(needle,480,480);lv_obj_set_pos(needle,0,0);lv_obj_clear_flag(needle,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);shape(9);lv_obj_add_event_cb(needle,draw_needle,LV_EVENT_DRAW_MAIN,NULL);
@@ -106,7 +126,7 @@ int main(void){
     label(menu,"Brightness",132,65,&lv_font_montserrat_16);
     lv_obj_t *slider=lv_slider_create(menu);lv_obj_set_width(slider,220);lv_obj_align(slider,LV_ALIGN_TOP_MID,0,85);
     lv_slider_set_range(slider,10,100);lv_slider_set_value(slider,80,LV_ANIM_OFF);lv_obj_add_event_cb(slider,brightness,LV_EVENT_VALUE_CHANGED,NULL);
-    lv_obj_t *cb=lv_checkbox_create(menu);lv_checkbox_set_text(cb,"Color bands");lv_obj_set_style_text_color(cb,lv_color_white(),0);lv_obj_align(cb,LV_ALIGN_TOP_MID,0,125);lv_obj_add_event_cb(cb,colors,LV_EVENT_VALUE_CHANGED,NULL);
+    lv_obj_t *cb=lv_checkbox_create(menu);lv_checkbox_set_text(cb,"Dynamic colors");lv_obj_add_state(cb,LV_STATE_CHECKED);lv_obj_set_style_text_color(cb,lv_color_white(),0);lv_obj_align(cb,LV_ALIGN_TOP_MID,0,125);lv_obj_add_event_cb(cb,colors,LV_EVENT_VALUE_CHANGED,NULL);
     lv_obj_t *btn=lv_btn_create(menu);lv_obj_align(btn,LV_ALIGN_BOTTOM_MID,0,-8);lv_obj_t *txt=lv_label_create(btn);lv_label_set_text(txt,"Close");lv_obj_center(txt);lv_obj_add_event_cb(btn,close_menu,LV_EVENT_CLICKED,NULL);
     lv_obj_add_flag(menu,LV_OBJ_FLAG_HIDDEN);
     lv_timer_create(update,40,NULL);while(true){lv_timer_handler();sleep_ms(10);}

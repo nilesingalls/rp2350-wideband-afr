@@ -1,7 +1,7 @@
 name: Build AFR demo UF2
 on:
   push:
-    branches: [feature/gauge-v0.2]
+    branches: [feature/del-sol-classic]
   workflow_dispatch:
     inputs:
       vendor_url:
@@ -35,6 +35,6 @@ jobs:
         run: bash scripts/build-demo.sh "$RUNNER_TEMP/vendor/RP2350-Touch-LCD-2.1"
       - uses: actions/upload-artifact@v4
         with:
-          name: rp2350-wideband-afr-v0.2.0-demo
+          name: rp2350-wideband-afr-v0.2.1-del-sol-classic
           path: dist/*.uf2
           if-no-files-found: error

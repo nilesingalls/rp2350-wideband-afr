@@ -1,30 +1,76 @@
 #ifndef DELSOL_BADGE_ANIMATION_H
 #define DELSOL_BADGE_ANIMATION_H
-#include "badge_geometry.h"
+#include "badge_frames.h"
+#include "badge_decode.h"
 #include "badge_timing.h"
 
 /* LVGL 8. All calls must be made from the main/LVGL thread. */
 typedef enum { BADGE_IDLE, BADGE_STARTUP, BADGE_PREVIEW, BADGE_SHUTDOWN, BADGE_OFF } badge_mode;
 static badge_mode badge_state;
-static lv_obj_t *badge_overlay;
+static lv_obj_t *badge_overlay,*badge_image;
+static lv_img_dsc_t badge_sources[BADGE_FRAME_COUNT];
+static unsigned badge_current_frame;
 static lv_timer_t *badge_timer;
 static uint32_t badge_started,badge_duration;
 static float badge_phase;
 static unsigned badge_start_seconds=BADGE_STARTUP_SECONDS;
 static unsigned badge_shutdown_seconds=BADGE_SHUTDOWN_SECONDS;
 
-static void badge_draw_polygon(void *ctx,const badge_pt *points,unsigned count,uint32_t top,uint32_t bottom){
-    lv_point_t p[4];
-    for(unsigned i=0;i<count;i++){p[i].x=(lv_coord_t)lroundf(points[i].x);p[i].y=(lv_coord_t)lroundf(points[i].y);}
-    lv_draw_rect_dsc_t d;lv_draw_rect_dsc_init(&d);d.bg_opa=LV_OPA_COVER;
-    d.bg_color=lv_color_hex(top);d.bg_grad.dir=LV_GRAD_DIR_VER;
-    d.bg_grad.stops[0].color=lv_color_hex(top);d.bg_grad.stops[0].frac=0;
-    d.bg_grad.stops[1].color=lv_color_hex(bottom);d.bg_grad.stops[1].frac=255;
-    d.bg_grad.stops_count=2;
-    lv_draw_polygon(ctx,&d,p,count);
+/* Image decoder streams one scanline directly from flash; no full-size
+ * framebuffer or heap allocation for a decoded badge frame is required. */
+static int badge_source_index(const void *src){
+    uintptr_t p=(uintptr_t)src,b=(uintptr_t)badge_sources;
+    if(p<b||p-b>=sizeof badge_sources||(p-b)%sizeof badge_sources[0])return -1;
+    return (int)((p-b)/sizeof badge_sources[0]);
 }
-static void badge_draw_event(lv_event_t *e){
-    if(badge_state!=BADGE_OFF)badge_render(lv_event_get_draw_ctx(e),badge_draw_polygon,badge_phase);
+static lv_res_t badge_decoder_info(lv_img_decoder_t *decoder,const void *src,lv_img_header_t *header){
+    (void)decoder;
+    if(badge_source_index(src)<0)return LV_RES_INV;
+    *header=badge_sources[badge_source_index(src)].header;
+    header->cf=LV_IMG_CF_TRUE_COLOR;
+    return LV_RES_OK;
+}
+static lv_res_t badge_decoder_open(lv_img_decoder_t *decoder,lv_img_decoder_dsc_t *dsc){
+    (void)decoder;
+    if(badge_source_index(dsc->src)<0)return LV_RES_INV;
+    dsc->header.cf=LV_IMG_CF_TRUE_COLOR;
+    dsc->img_data=NULL;
+    return LV_RES_OK;
+}
+static lv_res_t badge_decoder_line(lv_img_decoder_t *decoder,lv_img_decoder_dsc_t *dsc,
+                                    lv_coord_t x,lv_coord_t y,lv_coord_t len,uint8_t *buf){
+    (void)decoder;
+    int i=badge_source_index(dsc->src);
+    if(i<0||x<0||y<0||len<0||y>=BADGE_FRAME_H||x+len>BADGE_FRAME_W)return LV_RES_INV;
+    uint8_t gray[BADGE_FRAME_W];
+    if(!badge_decode_row(badge_pixels+badge_rows[i][y],badge_pixels+badge_rows[i][y+1],BADGE_FRAME_W,gray))return LV_RES_INV;
+    for(int j=0;j<len;j++){
+        uint8_t v=gray[x+j];lv_color_t color=lv_color_make(v,v,v);
+        memcpy(buf+j*sizeof color,&color,sizeof color);
+    }
+    return LV_RES_OK;
+}
+static void badge_decoder_close(lv_img_decoder_t *decoder,lv_img_decoder_dsc_t *dsc){(void)decoder;(void)dsc;}
+static void badge_init_decoder(void){
+    for(unsigned i=0;i<BADGE_FRAME_COUNT;i++){
+        badge_sources[i].header.cf=LV_IMG_CF_RAW;
+        badge_sources[i].header.w=BADGE_FRAME_W;
+        badge_sources[i].header.h=BADGE_FRAME_H;
+        badge_sources[i].data_size=badge_rows[i][BADGE_FRAME_H]-badge_rows[i][0];
+        badge_sources[i].data=badge_pixels+badge_rows[i][0];
+    }
+    lv_img_decoder_t *d=lv_img_decoder_create();
+    lv_img_decoder_set_info_cb(d,badge_decoder_info);
+    lv_img_decoder_set_open_cb(d,badge_decoder_open);
+    lv_img_decoder_set_read_line_cb(d,badge_decoder_line);
+    lv_img_decoder_set_close_cb(d,badge_decoder_close);
+}
+static void badge_show_frame(float phase){
+    unsigned frame=badge_phase_frame(phase,BADGE_FRAME_COUNT);
+    if(frame!=badge_current_frame){
+        badge_current_frame=frame;
+        lv_img_set_src(badge_image,&badge_sources[frame]);
+    }
 }
 static bool badge_active(void){return badge_state!=BADGE_IDLE;}
 static void badge_hide(void){
@@ -40,12 +86,12 @@ static void badge_step(lv_timer_t *t){
     uint32_t elapsed=lv_tick_elaps(badge_started);
     if(elapsed>=badge_duration){
         if(badge_state==BADGE_SHUTDOWN){
-            badge_state=BADGE_OFF;lv_obj_invalidate(badge_overlay);lv_timer_pause(badge_timer);
+            badge_state=BADGE_OFF;lv_obj_add_flag(badge_image,LV_OBJ_FLAG_HIDDEN);lv_timer_pause(badge_timer);
         }else badge_hide();
         return;
     }
     badge_phase=badge_state==BADGE_STARTUP?badge_startup_phase(elapsed,badge_duration):badge_shutdown_phase(elapsed);
-    lv_obj_invalidate(badge_overlay);
+    badge_show_frame(badge_phase);
 }
 static void badge_init(lv_obj_t *scr){
     badge_overlay=lv_obj_create(scr);lv_obj_remove_style_all(badge_overlay);
@@ -54,7 +100,12 @@ static void badge_init(lv_obj_t *scr){
     lv_obj_set_style_bg_opa(badge_overlay,LV_OPA_COVER,0);
     lv_obj_add_flag(badge_overlay,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(badge_overlay,LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(badge_overlay,badge_draw_event,LV_EVENT_DRAW_MAIN_END,NULL);
+    badge_init_decoder();
+    badge_image=lv_img_create(badge_overlay);
+    lv_obj_clear_flag(badge_image,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
+    badge_current_frame=BADGE_FRAME_COUNT;
+    badge_show_frame(0);
+    lv_obj_center(badge_image);
     lv_obj_add_event_cb(badge_overlay,badge_preview_cancel,LV_EVENT_CLICKED,NULL);
     badge_timer=lv_timer_create(badge_step,50,NULL);lv_timer_pause(badge_timer);
 }
@@ -63,7 +114,9 @@ static void badge_begin(badge_mode mode,unsigned seconds){
     if(!seconds && mode!=BADGE_SHUTDOWN){badge_hide();return;}
     if(!seconds)badge_state=BADGE_OFF;
     lv_obj_move_foreground(badge_overlay);lv_obj_clear_flag(badge_overlay,LV_OBJ_FLAG_HIDDEN);
-    lv_obj_invalidate(badge_overlay);
+    badge_show_frame(0);
+    if(badge_state==BADGE_OFF)lv_obj_add_flag(badge_image,LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_clear_flag(badge_image,LV_OBJ_FLAG_HIDDEN);
     if(seconds){lv_timer_reset(badge_timer);lv_timer_resume(badge_timer);}
     else lv_timer_pause(badge_timer);
 }

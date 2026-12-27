@@ -26,6 +26,11 @@ static inline float badge_startup_phase(uint32_t elapsed,uint32_t duration){
 static inline float badge_shutdown_phase(uint32_t elapsed){
     uint32_t turn=elapsed/BADGE_FLIP_MS;
     float t=(float)(elapsed%BADGE_FLIP_MS)/(float)BADGE_FLIP_MS;
-    return BADGE_PI*((turn%2u)+t*t*(3-2*t));
+    /* A true constant-speed 360-degree turn: never reverse or stop at either face. */
+    return BADGE_PI*((turn%2u)+t);
+}
+static inline unsigned badge_phase_frame(float phase,unsigned frames){
+    /* Round to the nearest unique frame; the full-turn wrap is seamless. */
+    return ((unsigned)(phase*(float)frames/(2*BADGE_PI)+.5f))%frames;
 }
 #endif

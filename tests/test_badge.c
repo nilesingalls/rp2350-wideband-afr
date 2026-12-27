@@ -1,18 +1,8 @@
 #include <assert.h>
 #include <stdio.h>
-#include <stdlib.h>
-#include "../firmware/src/badge_geometry.h"
+#include <math.h>
 #include "../firmware/src/badge_timing.h"
-static unsigned count;
-static void check(void *ctx,const badge_pt *p,unsigned n,uint32_t top,uint32_t bottom){
-    (void)ctx;(void)top;(void)bottom;
-    assert(n>=3&&n<=4);
-    for(unsigned i=0;i<n;i++){
-        assert(isfinite(p[i].x)&&isfinite(p[i].y));
-        assert(p[i].x>=0&&p[i].x<=480&&p[i].y>=0&&p[i].y<=480);
-    }
-    count++;
-}
+#include "../firmware/src/badge_decode.h"
 int main(void){
     assert(badge_startup_phase(0,5000)==0);
     assert(fabsf(badge_startup_phase(2500,5000)-BADGE_PI/2)<.001f);
@@ -21,7 +11,13 @@ int main(void){
     assert(fabsf(badge_shutdown_phase(5000)-BADGE_PI)<.001f);
     assert(badge_shutdown_phase(10000)==0);
     for(unsigned ms=0;ms<30000;ms+=50){
-        count=0;badge_render(NULL,check,badge_shutdown_phase(ms));assert(count>0);
+        unsigned frame=badge_phase_frame(badge_shutdown_phase(ms),200);
+        assert(frame==(ms/50)%200);
     }
-    puts("Badge geometry and startup/shutdown phase tests passed");
+    uint8_t packed[]={0x81,0x02,11,22,33,0x80},result[6];
+    assert(badge_decode_row(packed,packed+sizeof packed,6,result));
+    assert(!memcmp(result,(uint8_t[]){0,0,11,22,33,0},6));
+    assert(!badge_decode_row(packed,packed+sizeof packed-2,6,result));
+    assert(!badge_decode_row(packed,packed+sizeof packed,5,result));
+    puts("Continuous 20 FPS rotation, startup and row decoding tests passed");
 }

@@ -7,6 +7,7 @@
 #include "../lv_port/lv_port_indev.h"
 #include "hardware/clocks.h"
 #include "hardware/structs/clocks.h"
+#include "badge_animation.h"
 
 extern bsp_display_interface_t *display_if;
 static lv_obj_t *needle, *readout, *status, *menu, *tick_obj[51], *number_obj[11];
@@ -77,6 +78,7 @@ static void colors(lv_event_t *e){
     refresh_colors();
 }
 static void close_menu(lv_event_t *e){(void)e;lv_obj_add_flag(menu,LV_OBJ_FLAG_HIDDEN);}
+static void preview_shutdown(lv_event_t *e){close_menu(e);badge_preview_shutdown();}
 static void touch(lv_event_t *e){
     lv_event_code_t code=lv_event_get_code(e);
     if(code==LV_EVENT_PRESSED)long_pressed=false;
@@ -86,7 +88,7 @@ static void touch(lv_event_t *e){
     }
 }
 static void update(lv_timer_t *t){
-    (void)t;if(paused)return;elapsed+=.04f;
+    (void)t;if(paused||badge_active())return;elapsed+=.04f;
     float target=elapsed<1?9+10*elapsed:elapsed<2?19-4.3f*(elapsed-1):demo(elapsed-2);
     shown+=(target-shown)*.25f;
     refresh_colors();
@@ -120,14 +122,18 @@ int main(void){
     label(scr,"AFR",240,368,&lv_font_montserrat_16);
     status=label(scr,"DEMO MODE",240,400,&lv_font_montserrat_16);
     lv_obj_add_flag(scr,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_event_cb(scr,touch,LV_EVENT_ALL,NULL);
-    menu=lv_obj_create(scr);lv_obj_set_size(menu,300,260);lv_obj_center(menu);lv_obj_clear_flag(menu,LV_OBJ_FLAG_SCROLLABLE);
+    menu=lv_obj_create(scr);lv_obj_set_size(menu,320,370);lv_obj_center(menu);lv_obj_clear_flag(menu,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(menu,lv_color_hex(0x202226),0);
-    label(menu,"SETTINGS",132,22,&lv_font_montserrat_20);
-    label(menu,"Brightness",132,65,&lv_font_montserrat_16);
-    lv_obj_t *slider=lv_slider_create(menu);lv_obj_set_width(slider,220);lv_obj_align(slider,LV_ALIGN_TOP_MID,0,85);
+    label(menu,"SETTINGS",142,15,&lv_font_montserrat_20);
+    label(menu,"Brightness",142,55,&lv_font_montserrat_16);
+    lv_obj_t *slider=lv_slider_create(menu);lv_obj_set_width(slider,220);lv_obj_align(slider,LV_ALIGN_TOP_MID,0,78);
     lv_slider_set_range(slider,10,100);lv_slider_set_value(slider,80,LV_ANIM_OFF);lv_obj_add_event_cb(slider,brightness,LV_EVENT_VALUE_CHANGED,NULL);
-    lv_obj_t *cb=lv_checkbox_create(menu);lv_checkbox_set_text(cb,"Dynamic colors");lv_obj_add_state(cb,LV_STATE_CHECKED);lv_obj_set_style_text_color(cb,lv_color_white(),0);lv_obj_align(cb,LV_ALIGN_TOP_MID,0,125);lv_obj_add_event_cb(cb,colors,LV_EVENT_VALUE_CHANGED,NULL);
-    lv_obj_t *btn=lv_btn_create(menu);lv_obj_align(btn,LV_ALIGN_BOTTOM_MID,0,-8);lv_obj_t *txt=lv_label_create(btn);lv_label_set_text(txt,"Close");lv_obj_center(txt);lv_obj_add_event_cb(btn,close_menu,LV_EVENT_CLICKED,NULL);
+    lv_obj_t *cb=lv_checkbox_create(menu);lv_checkbox_set_text(cb,"Dynamic colors");lv_obj_add_state(cb,LV_STATE_CHECKED);lv_obj_set_style_text_color(cb,lv_color_white(),0);lv_obj_align(cb,LV_ALIGN_TOP_MID,0,112);lv_obj_add_event_cb(cb,colors,LV_EVENT_VALUE_CHANGED,NULL);
+    badge_timing_controls(menu,155);
+    lv_obj_t *preview=lv_btn_create(menu);lv_obj_align(preview,LV_ALIGN_BOTTOM_MID,-54,-8);
+    lv_obj_t *ptxt=lv_label_create(preview);lv_label_set_text(ptxt,"Shutdown test");lv_obj_center(ptxt);lv_obj_add_event_cb(preview,preview_shutdown,LV_EVENT_CLICKED,NULL);
+    lv_obj_t *btn=lv_btn_create(menu);lv_obj_align(btn,LV_ALIGN_BOTTOM_MID,86,-8);lv_obj_t *txt=lv_label_create(btn);lv_label_set_text(txt,"Close");lv_obj_center(txt);lv_obj_add_event_cb(btn,close_menu,LV_EVENT_CLICKED,NULL);
     lv_obj_add_flag(menu,LV_OBJ_FLAG_HIDDEN);
+    badge_init(scr);badge_startup();
     lv_timer_create(update,40,NULL);while(true){lv_timer_handler();sleep_ms(10);}
 }
